@@ -80,14 +80,19 @@ class HomeScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(15),
               ),
 
-              child: const Column(
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.school, color: Colors.white, size: 40),
+                  Image.asset(
+                    'image/hel.webp',
+                    height: 70,
+                    width: 70,
+                    fit: BoxFit.contain,
+                  ),
 
-                  SizedBox(height: 15),
+                  const SizedBox(height: 15),
 
-                  Text(
+                  const Text(
                     'East Africa University',
                     style: TextStyle(
                       color: Colors.white,
@@ -96,16 +101,16 @@ class HomeScreen extends StatelessWidget {
                     ),
                   ),
 
-                  SizedBox(height: 5),
+                  const SizedBox(height: 5),
 
-                  Text(
+                  const Text(
                     'Garowe Campus',
                     style: TextStyle(color: Colors.white70),
                   ),
 
-                  SizedBox(height: 15),
+                  const SizedBox(height: 15),
 
-                  Text(
+                  const Text(
                     'Student Dashboard',
                     style: TextStyle(color: Colors.white, fontSize: 15),
                   ),
@@ -368,7 +373,6 @@ class ForgotPasswordScreen extends StatelessWidget {
                   backgroundColor: primaryColor,
                   foregroundColor: Colors.white,
                 ),
-                
 
                 onPressed: () {},
 
