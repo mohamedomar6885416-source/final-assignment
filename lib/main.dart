@@ -442,83 +442,133 @@ class HomeScreen extends StatelessWidget {
     final uid = FirebaseAuth.instance.currentUser!.uid;
 
     return Scaffold(
-      backgroundColor: primaryColor,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(32),
+      backgroundColor: const Color(0xFFF5F6FA),
+      appBar: AppBar(
+        backgroundColor: primaryColor,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        title: const Text('East Africa University'),
+        actions: [
+          IconButton(
+            tooltip: 'Log out',
+            icon: const Icon(Icons.logout),
+            onPressed: () => FirebaseAuth.instance.signOut(),
+          ),
+        ],
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('students')
+            .doc(uid)
+            .snapshots(),
+        builder: (context, snapshot) {
+          final data = snapshot.data?.data() ?? {};
+          final name = data['fullName'] as String? ?? 'Student';
+
+          return SingleChildScrollView(
             child: Column(
               children: [
+                // Header
                 Container(
-                  padding: const EdgeInsets.all(20),
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(24, 16, 24, 40),
                   decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Image.asset(
-                    'image/hel.webp',
-                    height: 100,
-                    width: 100,
-                    fit: BoxFit.contain,
-                  ),
-                ),
-                const SizedBox(height: 40),
-                const Text(
-                  'Welcome',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 40,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-                  stream: FirebaseFirestore.instance
-                      .collection('students')
-                      .doc(uid)
-                      .snapshots(),
-                  builder: (context, snapshot) {
-                    final name =
-                        snapshot.data?.data()?['fullName'] as String? ??
-                            'Student';
-                    return Text(
-                      name,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 24,
-                      ),
-                    );
-                  },
-                ),
-                const SizedBox(height: 32),
-                const Text(
-                  'East Africa University\nGarowe Campus',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                    color: Colors.white70,
-                    fontSize: 18,
-                    height: 1.6,
-                  ),
-                ),
-                const SizedBox(height: 48),
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.white,
-                    side: const BorderSide(color: Colors.white),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 32,
-                      vertical: 14,
+                    color: primaryColor,
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(32),
                     ),
                   ),
-                  onPressed: () => FirebaseAuth.instance.signOut(),
-                  icon: const Icon(Icons.logout),
-                  label: const Text('Log out'),
+                  child: Column(
+                    children: [
+                      CircleAvatar(
+                        radius: 52,
+                        backgroundColor: Colors.white,
+                        child: Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Image.asset('image/hel.webp'),
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'Welcome back',
+                        style: TextStyle(color: Colors.white70, fontSize: 16),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        name,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 28,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Text(
+                        'Garowe Campus',
+                        style: TextStyle(color: Colors.white70),
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Student profile
+                Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 500),
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text(
+                            'Your profile',
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold,
+                              color: primaryColor,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Card(
+                            color: Colors.white,
+                            elevation: 1,
+                            child: Column(
+                              children: [
+                                _infoTile(Icons.badge_outlined, 'Student ID',
+                                    data['studentId']),
+                                const Divider(height: 1),
+                                _infoTile(Icons.person_outline, 'Username',
+                                    data['username']),
+                                const Divider(height: 1),
+                                _infoTile(Icons.email_outlined, 'Email',
+                                    data['email']),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),
-          ),
-        ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _infoTile(IconData icon, String label, Object? value) {
+    return ListTile(
+      leading: Icon(icon, color: primaryColor),
+      title: Text(
+        label,
+        style: const TextStyle(color: Colors.grey, fontSize: 13),
+      ),
+      subtitle: Text(
+        value?.toString() ?? '-',
+        style: const TextStyle(color: Colors.black87, fontSize: 16),
       ),
     );
   }
