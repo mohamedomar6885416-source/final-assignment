@@ -65,14 +65,14 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _emailController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
   bool _hidePassword = true;
 
   @override
   void dispose() {
-    _emailController.dispose();
+    _usernameController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
@@ -82,8 +82,33 @@ class _LoginScreenState extends State<LoginScreen> {
     setState(() => _loading = true);
 
     try {
+      final username = _usernameController.text.trim().toLowerCase();
+
+      // Find the email connected to this username in Firestore.
+      final userQuery = await FirebaseFirestore.instance
+          .collection('students')
+          .where('usernameLowercase', isEqualTo: username)
+          .limit(1)
+          .get();
+
+      if (userQuery.docs.isEmpty) {
+        throw FirebaseAuthException(
+          code: 'user-not-found',
+          message: 'No account was found with this username.',
+        );
+      }
+
+      final email = userQuery.docs.first.data()['email'] as String?;
+
+      if (email == null || email.isEmpty) {
+        throw FirebaseAuthException(
+          code: 'invalid-user-data',
+          message: 'This account does not have a valid email address.',
+        );
+      }
+
       await FirebaseAuth.instance.signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
+        email: email,
         password: _passwordController.text,
       );
     } on FirebaseAuthException catch (e) {
@@ -127,20 +152,16 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 35),
                   TextFormField(
-                    controller: _emailController,
-                    keyboardType: TextInputType.emailAddress,
+                    controller: _usernameController,
                     decoration: const InputDecoration(
-                      labelText: 'Email address',
-                      prefixIcon: Icon(Icons.email_outlined),
+                      labelText: 'Username',
+                      prefixIcon: Icon(Icons.person_outline),
                       border: OutlineInputBorder(),
                     ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Enter your email address';
-                      }
-                      if (!value.contains('@')) return 'Enter a valid email';
-                      return null;
-                    },
+                    validator: (value) =>
+                        value == null || value.trim().isEmpty
+                            ? 'Enter your username'
+                            : null,
                   ),
                   const SizedBox(height: 18),
                   TextFormField(
@@ -214,6 +235,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
   final _studentIdController = TextEditingController();
+  final _usernameController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _loading = false;
@@ -223,6 +245,7 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   void dispose() {
     _nameController.dispose();
     _studentIdController.dispose();
+    _usernameController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
@@ -233,7 +256,23 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     setState(() => _loading = true);
 
     try {
-      // Create account using Firebase Authentication.
+      // Usernames must be unique because login searches by username.
+      final normalizedUsername =
+          _usernameController.text.trim().toLowerCase();
+      final existingUsername = await FirebaseFirestore.instance
+          .collection('students')
+          .where('usernameLowercase', isEqualTo: normalizedUsername)
+          .limit(1)
+          .get();
+
+      if (existingUsername.docs.isNotEmpty) {
+        throw FirebaseAuthException(
+          code: 'username-already-in-use',
+          message: 'That username is already taken. Choose another one.',
+        );
+      }
+
+      // Firebase Authentication still uses the email behind the scenes.
       final credential =
           await FirebaseAuth.instance.createUserWithEmailAndPassword(
         email: _emailController.text.trim(),
@@ -247,6 +286,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
           .set({
         'fullName': _nameController.text.trim(),
         'studentId': _studentIdController.text.trim(),
+        'username': _usernameController.text.trim(),
+        'usernameLowercase': normalizedUsername,
         'email': _emailController.text.trim(),
         'createdAt': FieldValue.serverTimestamp(),
       });
@@ -333,6 +374,19 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
                   validator: (value) =>
                       value == null || value.trim().isEmpty
                           ? 'Enter your student ID'
+                          : null,
+                ),
+                const SizedBox(height: 16),
+                TextFormField(
+                  controller: _usernameController,
+                  decoration: const InputDecoration(
+                    labelText: 'Username',
+                    prefixIcon: Icon(Icons.person_outline),
+                    border: OutlineInputBorder(),
+                  ),
+                  validator: (value) =>
+                      value == null || value.trim().isEmpty
+                          ? 'Choose a username'
                           : null,
                 ),
                 const SizedBox(height: 16),
@@ -440,13 +494,23 @@ class HomeScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              'Welcome Back, Anwar!',
-              style: TextStyle(
-                fontSize: 25,
-                fontWeight: FontWeight.bold,
-                color: primaryColor,
-              ),
+            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+              stream: FirebaseFirestore.instance
+                  .collection('students')
+                  .doc(FirebaseAuth.instance.currentUser!.uid)
+                  .snapshots(),
+              builder: (context, snapshot) {
+                final student = snapshot.data?.data();
+                final name = student?['fullName'] as String? ?? 'Student';
+                return Text(
+                  'Welcome Back, $name!',
+                  style: const TextStyle(
+                    fontSize: 25,
+                    fontWeight: FontWeight.bold,
+                    color: primaryColor,
+                  ),
+                );
+              },
             ),
 
             const SizedBox(height: 8),
@@ -652,151 +716,132 @@ class HomeScreen extends StatelessWidget {
 }
 
 // 2. ATTENDANCE SCREEN
+// Firestore path: students/{uid}/records/attendance
+// Example fields: attended: 34, absent: 6, total: 40,
+// subjects: [{name: "Programming", percentage: 90}, ...]
 
 class AttendanceScreen extends StatelessWidget {
   const AttendanceScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final attendanceStream = FirebaseFirestore.instance
+        .collection('students')
+        .doc(uid)
+        .collection('records')
+        .doc('attendance')
+        .snapshots();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('My Attendance'),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
       ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: attendanceStream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return const Center(child: Text('Could not load attendance.'));
+          }
+          if (!snapshot.hasData || !snapshot.data!.exists) {
+            return const _NoStudentData(
+              message: 'Your attendance records have not been added yet.',
+            );
+          }
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+          final data = snapshot.data!.data()!;
+          final attended = (data['attended'] as num?)?.toInt() ?? 0;
+          final absent = (data['absent'] as num?)?.toInt() ?? 0;
+          final total = (data['total'] as num?)?.toInt() ?? attended + absent;
+          final percentage = total > 0
+              ? (attended / total).clamp(0.0, 1.0).toDouble()
+              : 0.0;
+          final subjects = (data['subjects'] as List<dynamic>?) ?? [];
 
-        child: Column(
-          children: [
-            const SizedBox(height: 20),
-
-            // Attendance Percentage
-
-            const CircleAvatar(
-              radius: 65,
-              backgroundColor: Color(0xFFE5E5F5),
-              child: Text(
-                '85%',
-                style: TextStyle(
-                  fontSize: 30,
-                  fontWeight: FontWeight.bold,
-                  color: primaryColor,
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const SizedBox(height: 20),
+                CircleAvatar(
+                  radius: 65,
+                  backgroundColor: const Color(0xFFE5E5F5),
+                  child: Text(
+                    '${(percentage * 100).round()}%',
+                    style: const TextStyle(
+                      fontSize: 30,
+                      fontWeight: FontWeight.bold,
+                      color: primaryColor,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            const Text(
-              'Overall Attendance',
-              style: TextStyle(
-                fontSize: 23,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 30),
-
-            attendanceItem(
-              'Classes Attended',
-              '34',
-              Icons.check_circle,
-            ),
-
-            attendanceItem(
-              'Classes Absent',
-              '6',
-              Icons.cancel,
-            ),
-
-            attendanceItem(
-              'Total Classes',
-              '40',
-              Icons.menu_book,
-            ),
-
-            const SizedBox(height: 30),
-
-            // Subject Attendance
-
-            const Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'Attendance by Subject',
-                style: TextStyle(
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
+                const SizedBox(height: 15),
+                const Text(
+                  'Overall Attendance',
+                  style: TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
                 ),
-              ),
+                const SizedBox(height: 30),
+                _attendanceItem('Classes Attended', attended, Icons.check_circle),
+                _attendanceItem('Classes Absent', absent, Icons.cancel),
+                _attendanceItem('Total Classes', total, Icons.menu_book),
+                const SizedBox(height: 30),
+                const Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'Attendance by Subject',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(height: 20),
+                if (subjects.isEmpty)
+                  const Text('No subject attendance records available.')
+                else
+                  ...subjects.map((item) {
+                    final subject = Map<String, dynamic>.from(item as Map);
+                    final name = subject['name']?.toString() ?? 'Subject';
+                    final value =
+                        ((subject['percentage'] as num?)?.toDouble() ?? 0) / 100;
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 20),
+                      child: _attendanceProgress(name, value.clamp(0.0, 1.0)),
+                    );
+                  }),
+              ],
             ),
-
-            const SizedBox(height: 20),
-
-            attendanceProgress('Programming', 0.90),
-
-            const SizedBox(height: 20),
-
-            attendanceProgress('Networking', 0.80),
-
-            const SizedBox(height: 20),
-
-            attendanceProgress('Database', 0.85),
-
-            const SizedBox(height: 20),
-
-            attendanceProgress('Mathematics', 0.75),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget attendanceItem(
-    String title,
-    String value,
-    IconData icon,
-  ) {
+  Widget _attendanceItem(String title, int value, IconData icon) {
     return ListTile(
-      leading: Icon(
-        icon,
-        color: primaryColor,
-        size: 30,
-      ),
-
+      leading: Icon(icon, color: primaryColor, size: 30),
       title: Text(title),
-
       trailing: Text(
-        value,
-        style: const TextStyle(
-          fontSize: 18,
-          fontWeight: FontWeight.bold,
-        ),
+        '$value',
+        style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
       ),
     );
   }
 
-  Widget attendanceProgress(String subject, double percentage) {
+  Widget _attendanceProgress(String subject, double percentage) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(
-              subject,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            Text('${(percentage * 100).toInt()}%'),
+            Text(subject, style: const TextStyle(fontWeight: FontWeight.bold)),
+            Text('${(percentage * 100).round()}%'),
           ],
         ),
-
         const SizedBox(height: 8),
-
         LinearProgressIndicator(
           value: percentage,
           minHeight: 10,
@@ -809,130 +854,148 @@ class AttendanceScreen extends StatelessWidget {
   }
 }
 
+class _NoStudentData extends StatelessWidget {
+  final String message;
+  const _NoStudentData({required this.message});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Text(
+          message,
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 16, color: Colors.grey),
+        ),
+      ),
+    );
+  }
+}
+
 // 3. EXAM RESULTS SCREEN
+// Firestore path: students/{uid}/records/exams
+// Example fields: gpa: 3.65, academicYear: "2026",
+// subjects: [{name: "Programming", marks: 90, grade: "A"}, ...]
 
 class ExamResultsScreen extends StatelessWidget {
   const ExamResultsScreen({super.key});
 
   @override
   Widget build(BuildContext context) {
+    final uid = FirebaseAuth.instance.currentUser!.uid;
+    final resultsStream = FirebaseFirestore.instance
+        .collection('students')
+        .doc(uid)
+        .collection('records')
+        .doc('exams')
+        .snapshots();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Exam Results'),
         backgroundColor: primaryColor,
         foregroundColor: Colors.white,
       ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: resultsStream,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return const Center(child: Text('Could not load exam results.'));
+          }
+          if (!snapshot.hasData || !snapshot.data!.exists) {
+            return const _NoStudentData(
+              message: 'Your exam results have not been added yet.',
+            );
+          }
 
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(20),
+          final data = snapshot.data!.data()!;
+          final gpa = (data['gpa'] as num?)?.toStringAsFixed(2) ?? '--';
+          final academicYear = data['academicYear']?.toString() ?? '';
+          final subjects = (data['subjects'] as List<dynamic>?) ?? [];
 
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Academic Performance',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-                color: primaryColor,
-              ),
-            ),
-
-            const SizedBox(height: 20),
-
-            // GPA Card
-
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(25),
-
-              decoration: BoxDecoration(
-                color: primaryColor,
-                borderRadius: BorderRadius.circular(15),
-              ),
-
-              child: const Column(
-                children: [
-                  Text(
-                    'Overall GPA',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 18,
-                    ),
+          return SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Academic Performance',
+                  style: TextStyle(
+                    fontSize: 24,
+                    fontWeight: FontWeight.bold,
+                    color: primaryColor,
                   ),
-
-                  SizedBox(height: 10),
-
-                  Text(
-                    '3.65',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 40,
-                      fontWeight: FontWeight.bold,
-                    ),
+                ),
+                const SizedBox(height: 20),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(25),
+                  decoration: BoxDecoration(
+                    color: primaryColor,
+                    borderRadius: BorderRadius.circular(15),
                   ),
-
-                  Text(
-                    'Academic Year 2026',
-                    style: TextStyle(
-                      color: Colors.white70,
-                    ),
+                  child: Column(
+                    children: [
+                      const Text(
+                        'Overall GPA',
+                        style: TextStyle(color: Colors.white70, fontSize: 18),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        gpa,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 40,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      Text(
+                        academicYear.isEmpty ? 'Academic Year' : 'Academic Year $academicYear',
+                        style: const TextStyle(color: Colors.white70),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 30),
+                const Text(
+                  'Subject Results',
+                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 15),
+                if (subjects.isEmpty)
+                  const Text('No subject results available.')
+                else
+                  ...subjects.map((item) {
+                    final subject = Map<String, dynamic>.from(item as Map);
+                    return _resultItem(
+                      subject['name']?.toString() ?? 'Subject',
+                      subject['marks']?.toString() ?? '--',
+                      subject['grade']?.toString() ?? '--',
+                    );
+                  }),
+              ],
             ),
-
-            const SizedBox(height: 30),
-
-            const Text(
-              'Subject Results',
-              style: TextStyle(
-                fontSize: 21,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-
-            const SizedBox(height: 15),
-
-            resultItem('Programming', '90', 'A'),
-
-            resultItem('Networking', '85', 'B+'),
-
-            resultItem('Database', '88', 'A'),
-
-            resultItem('Web Development', '92', 'A'),
-
-            resultItem('Mathematics', '78', 'B'),
-          ],
-        ),
+          );
+        },
       ),
     );
   }
 
-  Widget resultItem(
-    String subject,
-    String marks,
-    String grade,
-  ) {
+  Widget _resultItem(String subject, String marks, String grade) {
     return Card(
       elevation: 1,
       margin: const EdgeInsets.only(bottom: 10),
-
       child: ListTile(
-        leading: const Icon(
-          Icons.menu_book,
-          color: primaryColor,
-        ),
-
+        leading: const Icon(Icons.menu_book, color: primaryColor),
         title: Text(
           subject,
-          style: const TextStyle(
-            fontWeight: FontWeight.bold,
-          ),
+          style: const TextStyle(fontWeight: FontWeight.bold),
         ),
-
         subtitle: Text('Marks: $marks / 100'),
-
         trailing: Text(
           grade,
           style: const TextStyle(
